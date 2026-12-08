@@ -9,7 +9,7 @@
 
 **The problem:** Agents act fast and quietly, so a bad purchase, mass delete or data upload is discovered only after the damage is done.
 
-**What you get:** Sensors over every agent action with home and away modes: big spends, new recipients, destructive commands, exfiltration and bursts, with inline blocking: agents check each action against the hosted alarm before acting.
+**What you get:** Sensors over every agent action with home and away modes: big spends, new recipients, destructive commands, exfiltration and bursts, with inline blocking: agents check each action against the hosted alarm before acting; an MCP gateway checks every tool call an agent makes, with no change to the agent.
 
 ## Quickstart
 
@@ -129,6 +129,35 @@ except Blocked as e:
   `AGENT_ALARM_WEBHOOK` (Slack, Discord or any https webhook) and `ALARM_NOTIFY_MIN`. Alerts reach the webhook in
   the background, so the agent never waits on Slack.
 - `agent-alarm alerts --hours 24 --min high` (also `POST /api/alerts`) lists what was raised.
+
+## MCP gateway: check every tool call without changing the agent
+
+`agent-alarm mcp-proxy` sits between an agent and the MCP server whose tools it uses. In the agent's MCP
+configuration (Claude Desktop, Claude Code or any MCP client), wrap the server's command:
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "agent-alarm",
+      "args": ["mcp-proxy", "--agent", "desktop", "--mode", "home",
+               "--", "npx", "-y", "@modelcontextprotocol/server-filesystem", "/Users/me/projects"]
+    }
+  }
+}
+```
+
+- **Pass-through:** every MCP message passes through untouched except `tools/call`.
+- **Each call is checked:** it becomes an alarm event (the tool's name as the action; its path, command, URL or
+  recipient as the target; any amount or size) and is checked first.
+- **Blocked calls stop here:** a blocked call never reaches the server; the agent gets a tool error naming what
+  was blocked and why, and the proxy logs it.
+- **Local or hosted checks:** use `--mode home|away` for an in-process alarm, or `--url` and `--key` (or
+  `AGENT_ALARM_URL` and `AGENT_ALARM_KEY`) for the hosted one. With the hosted alarm, its totals, alerts and
+  webhooks apply.
+- **Fails closed:** if the hosted alarm cannot be reached, calls are blocked unless you pass `--fail-open`.
+- **Tested:** it runs as a real process between a test client and a stand-in MCP server, which shows that
+  blocked calls never arrive. It has not yet been run against a real MCP server.
 
 ## Roadmap
 

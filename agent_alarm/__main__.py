@@ -25,6 +25,16 @@ def build_parser():
         help="https Slack/Discord/any webhook to push alerts to (or set AGENT_ALARM_WEBHOOK)",
     )
     w.add_argument("--notify-min", choices=sorted(SEVERITY_RANK, key=SEVERITY_RANK.get), default="high")
+    mp = sub.add_parser("mcp-proxy", help="sit between an agent and an MCP server; check every tool call")
+    mp.add_argument("--agent", required=True, help="the agent's name in alerts")
+    mp.add_argument("--mode", choices=sorted(MODES), default="home", help="local alarm mode (no --url)")
+    mp.add_argument("--known", nargs="*", default=[])
+    mp.add_argument("--allow-domain", nargs="*", default=[])
+    mp.add_argument("--url", default=os.environ.get("AGENT_ALARM_URL", ""), help="hosted agent-alarm address")
+    mp.add_argument("--key", default=os.environ.get("AGENT_ALARM_KEY", ""), help="its API key")
+    mp.add_argument("--fail-open", action="store_true", help="allow calls when the hosted alarm is unreachable")
+    mp.add_argument("upstream", nargs=argparse.REMAINDER, help="-- then the MCP server command")
+    mp.set_defaults(web=False)  # a local process between an agent and its tools, not an API call
     al = sub.add_parser("alerts", help="alerts the hosted /events endpoint has raised")
     al.add_argument("--hours", type=float, default=24, help="how far back to look")
     al.add_argument("--min", choices=sorted(SEVERITY_RANK, key=SEVERITY_RANK.get), default="medium")
@@ -38,6 +48,14 @@ def _run(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "alerts":
         return _alerts(a)
+    if a.cmd == "mcp-proxy":
+        from .mcp_proxy import Checker, serve
+
+        upstream = a.upstream[1:] if a.upstream[:1] == ["--"] else a.upstream
+        if not upstream:
+            raise ValueError("give the MCP server command after --, e.g. -- npx -y some-mcp-server")
+        checker = Checker(a.mode, a.known, a.allow_domain, a.url or None, a.key, a.fail_open)
+        return serve(upstream, a.agent, checker)
     notify = Notifier(a.webhook, a.notify_min) if a.webhook else None
     alarm = Alarm(a.mode, a.known, a.allow_domain)
     with contextlib.ExitStack() as stack:
